@@ -1,0 +1,130 @@
+---
+- name: Comprobar identidad antes de modificar
+  cisco.ios.ios_command:
+    commands:
+    - show running-config | include ^hostname
+    - show running-config | section crypto ikev2 keyring
+    - show ip interface brief
+  register: initial
+  no_log: true
+- name: Evitar configurar una WAN asignada a otro router
+  ansible.builtin.assert:
+    that:
+    - initial.stdout[0] | trim == 'hostname ' ~ target_name
+    fail_msg: El hostname del equipo no coincide con el ID del sitio. Revisa el bootstrap y la WAN.
+- name: Crear llavero si no existe
+  cisco.ios.ios_config:
+    parents:
+    - crypto ikev2 keyring SDN-CLAVES
+    - peer ROUTERS
+    lines:
+    - address 0.0.0.0 0.0.0.0
+    - pre-shared-key {{ vpn_key }}
+  when: '''crypto ikev2 keyring SDN-CLAVES'' not in initial.stdout[1]'
+  no_log: true
+- name: Retirar anuncios de segunda LAN si cambia a sitio pequeno
+  cisco.ios.ios_config:
+    parents:
+    - router bgp 65000
+    - address-family ipv4
+    lines:
+    - no network 10.{{ 14 + (site.id | int) }}.1.0 mask 255.255.255.0
+  when: (site.previous_medium | bool) and not (site.medium | bool)
+- name: Retirar anuncio IPv6 de segunda LAN
+  cisco.ios.ios_config:
+    parents:
+    - router bgp 65000
+    - address-family ipv6
+    lines:
+    - no network {{ lan26 }}
+  when: (site.previous_medium | bool) and not (site.medium | bool)
+- name: Retirar direcciones de segunda LAN
+  cisco.ios.ios_config:
+    parents: interface Ethernet0/2
+    lines:
+    - shutdown
+    - no ip address
+    - no ipv6 address {{ gateway26 }}/64
+    - no description
+  when: (site.previous_medium | bool) and not (site.medium | bool)
+- name: Aplicar configuracion completa desde plantilla
+  cisco.ios.ios_config:
+    content: '{{ lookup(''ansible.builtin.template'', ''spoke.j2'') }}'
+    defaults: true
+  register: sdn_config_result
+- name: Mostrar comandos que Ansible reporta como cambios
+  ansible.builtin.debug:
+    msg: '{{ sdn_config_result.commands | default(sdn_config_result.updates | default([])) }}'
+  when: sdn_config_result.changed
+- name: Consultar PRF efectivo de la propuesta IKEv2
+  cisco.ios.ios_command:
+    commands:
+    - show crypto ikev2 proposal SDN-PROPUESTA
+  register: sdn_proposal
+- name: Verificar que PRF sigue siendo SHA256
+  ansible.builtin.assert:
+    that:
+    - sdn_proposal.stdout[0] is search('(?im)^\s*PRF\s*:\s*SHA256\s*$')
+    fail_msg: La propuesta no muestra PRF SHA256. Revisa show crypto ikev2 proposal SDN-PROPUESTA.
+- name: Habilitar interfaces que estaban administrativamente apagadas
+  cisco.ios.ios_config:
+    parents: interface {{ item }}
+    lines:
+    - no shutdown
+  loop: '{{ [''Ethernet0/1'', ''Tunnel100'', ''Tunnel200''] + ([''Ethernet0/2''] if site.medium else []) }}'
+  when: initial.stdout[2] is search('(?m)^' ~ (item | regex_escape) ~ '\s+.*administratively down')
+- name: Consultar usuarios despues de habilitar SNMP
+  cisco.ios.ios_command:
+    commands:
+    - show snmp user
+  register: snmp_users
+- name: Crear usuario de monitoreo si no existe
+  cisco.ios.ios_config:
+    lines:
+    - snmp-server user zbxmonitor ZABBIX-GRUPO v3 auth sha {{ snmp_auth }} priv aes 128 {{ snmp_priv }}
+  when: '''User name: zbxmonitor'' not in snmp_users.stdout[0]'
+  no_log: true
+- name: Guardar configuracion
+  cisco.ios.ios_config:
+    save_when: modified
+- name: Verificar los dos vecinos IPv4
+  cisco.ios.ios_command:
+    commands:
+    - show ip bgp neighbors 10.253.1.1 | include BGP state
+    - show ip bgp neighbors 10.253.2.2 | include BGP state
+    wait_for:
+    - result[0] contains Established
+    - result[1] contains Established
+    retries: 18
+    interval: 5
+- name: Verificar los dos vecinos para IPv6
+  cisco.ios.ios_command:
+    commands:
+    - show bgp ipv6 unicast neighbors 10.253.1.1 | include BGP state
+    - show bgp ipv6 unicast neighbors 10.253.2.2 | include BGP state
+    wait_for:
+    - result[0] contains Established
+    - result[1] contains Established
+    retries: 12
+    interval: 5
+- name: Verificar negociaciones IKEv2 con ambos hubs
+  cisco.ios.ios_command:
+    commands:
+    - show crypto ikev2 sa
+    wait_for:
+    - result[0] contains 192.168.150.143/500
+    - result[0] contains 192.168.150.12/500
+    - result[0] contains READY
+    retries: 6
+    interval: 5
+- name: Mostrar estado final
+  cisco.ios.ios_command:
+    commands:
+    - show dmvpn
+    - show ip bgp summary
+    - show bgp ipv6 unicast summary
+    - show ip interface brief
+  register: result
+- name: Publicar evidencia en la bitacora
+  ansible.builtin.debug:
+    var: result.stdout_lines

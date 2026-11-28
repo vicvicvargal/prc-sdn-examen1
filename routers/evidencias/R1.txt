@@ -1,0 +1,483 @@
+R1 | Hub de Tunnel100 | captura del laboratorio, 28-11-2026
+
+R1#show version (extracto)
+Cisco IOS Software, Linux Software (I86BI_LINUX-ADVENTERPRISEK9-M), Version 15.7(3)M2, DEVELOPMENT TEST SOFTWARE
+4 Ethernet interfaces
+
+R1#show ip ssh (extracto)
+SSH Enabled - version 2.0
+
+R1#show ip interface brief (transcripción, espaciado normalizado)
+Interface        IP-Address       OK? Method Status                Protocol
+Ethernet0/0       192.168.150.143  YES NVRAM  up                    up
+Ethernet0/1       unassigned       YES NVRAM  administratively down down
+Ethernet0/2       unassigned       YES NVRAM  administratively down down
+Ethernet0/3       unassigned       YES NVRAM  administratively down down
+Loopback0        10.254.0.1       YES NVRAM  up                    up
+Tunnel100        10.253.1.1       YES NVRAM  up                    up
+
+R1#show ipv6 interface brief (extracto)
+Tunnel100              [up/up]
+    FE80::1
+    2001:DB8:100::1
+
+--- Salida de consola adjunta, con secretos sustituidos ---
+R1#
+R1#show running-config interface Ethernet0/0
+Building configuration...
+
+Current configuration : 130 bytes
+!
+interface Ethernet0/0
+ description WAN-ISP administrada por Ansible
+ ip address 192.168.150.143 255.255.255.0
+ duplex auto
+end
+
+R1#show running-config interface Loopback0
+Building configuration...
+
+Current configuration : 112 bytes
+!
+interface Loopback0
+ description Identidad del router y monitoreo
+ ip address 10.254.0.1 255.255.255.255
+end
+
+R1#show running-config | section ^interface Tunnel
+interface Tunnel100
+ description DMVPN hacia R1
+ ip address 10.253.1.1 255.255.255.0
+ no ip redirects
+ ip mtu 1400
+ ip nhrp authentication <NHRP_100>
+ ip nhrp network-id 100
+ ip nhrp holdtime 60
+ ip nhrp redirect
+ ip tcp adjust-mss 1360
+ ipv6 address FE80::1 link-local
+ ipv6 address 2001:DB8:100::1/64
+ ipv6 mtu 1400
+ ipv6 nhrp authentication <NHRP_100>
+ ipv6 nhrp network-id 100
+ ipv6 nhrp holdtime 60
+ ipv6 nhrp redirect
+ tunnel source Ethernet0/0
+ tunnel mode gre multipoint
+ tunnel key 100
+ tunnel protection ipsec profile SDN-IPSEC shared
+R1#show running-config | section ^router bgp
+router bgp 65000
+ bgp router-id 10.254.0.1
+ bgp log-neighbor-changes
+ bgp listen range 10.253.1.0/24 peer-group SUCURSALES
+ no bgp default ipv4-unicast
+ timers bgp 5 15
+ neighbor SUCURSALES peer-group
+ neighbor SUCURSALES remote-as 65000
+ neighbor SUCURSALES update-source Tunnel100
+ !
+ address-family ipv4
+  network 10.254.0.1 mask 255.255.255.255
+  neighbor SUCURSALES activate
+  neighbor SUCURSALES route-reflector-client
+ exit-address-family
+ !
+ address-family ipv6
+  neighbor SUCURSALES activate
+  neighbor SUCURSALES route-reflector-client
+ exit-address-family
+R1#show running-config | section ^crypto
+crypto ikev2 proposal SDN-PROPUESTA
+ encryption aes-cbc-256
+ integrity sha256
+ group 14
+crypto ikev2 policy SDN-POLITICA
+ proposal SDN-PROPUESTA
+crypto ikev2 keyring SDN-CLAVES
+ peer ROUTERS
+  address 0.0.0.0 0.0.0.0
+  pre-shared-key <PSK_IKEV2>
+ !
+crypto ikev2 profile SDN-IKEV2
+ match identity remote address 0.0.0.0
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local SDN-CLAVES
+crypto ipsec transform-set SDN-TRANSFORM esp-aes 256 esp-sha-hmac
+ mode transport
+crypto ipsec profile SDN-IPSEC
+ set transform-set SDN-TRANSFORM
+ set ikev2-profile SDN-IKEV2
+R1#show dmvpn
+Legend: Attrb --> S - Static, D - Dynamic, I - Incomplete
+        N - NATed, L - Local, X - No Socket
+        T1 - Route Installed, T2 - Nexthop-override
+        C - CTS Capable, I2 - Temporary
+        # Ent --> Number of NHRP entries with same NBMA peer
+        NHS Status: E --> Expecting Replies, R --> Responding, W --> Waiting
+        UpDn Time --> Up or Down Time for a Tunnel
+==========================================================================
+
+Interface: Tunnel100, IPv4 NHRP Details
+Type:Hub, NHRP Peers:3,
+
+ # Ent  Peer NBMA Addr Peer Tunnel Add State  UpDn Tm Attrb
+ ----- --------------- --------------- ----- -------- -----
+     1 192.168.150.13       10.253.1.3    UP 00:09:35     D
+     1 192.168.150.14       10.253.1.4    UP 00:10:06     D
+     1 192.168.150.15       10.253.1.5    UP 00:10:06     D
+
+Interface: Tunnel100, IPv6 NHRP Details
+Type:Hub, Total NBMA Peers (v4/v6): 3
+    1.Peer NBMA Address: 192.168.150.13
+        Tunnel IPv6 Address: 2001:DB8:100::3
+        IPv6 Target Network: 2001:DB8:100::3/128
+        # Ent: 1, Status: UP, UpDn Time: 00:09:35, Cache Attrib: D
+    2.Peer NBMA Address: 192.168.150.14
+        Tunnel IPv6 Address: 2001:DB8:100::4
+        IPv6 Target Network: 2001:DB8:100::4/128
+        # Ent: 1, Status: UP, UpDn Time: 00:10:05, Cache Attrib: D
+    3.Peer NBMA Address: 192.168.150.15
+        Tunnel IPv6 Address: 2001:DB8:100::5
+        IPv6 Target Network: 2001:DB8:100::5/128
+        # Ent: 1, Status: UP, UpDn Time: 00:10:06, Cache Attrib: D
+
+R1#show ip nhrp
+10.253.1.3/32 via 10.253.1.3
+   Tunnel100 created 00:09:35, expire 00:00:44
+   Type: dynamic, Flags: registered used nhop
+   NBMA address: 192.168.150.13
+10.253.1.4/32 via 10.253.1.4
+   Tunnel100 created 00:10:06, expire 00:00:54
+   Type: dynamic, Flags: registered used nhop
+   NBMA address: 192.168.150.14
+10.253.1.5/32 via 10.253.1.5
+   Tunnel100 created 00:10:06, expire 00:00:53
+   Type: dynamic, Flags: registered used nhop
+   NBMA address: 192.168.150.15
+R1#show ipv6 nhrp
+2001:DB8:100::3/128 via 2001:DB8:100::3
+   Tunnel100 created 00:09:35, expire 00:00:44
+   Type: dynamic, Flags: registered nhop
+   NBMA address: 192.168.150.13
+2001:DB8:100::4/128 via 2001:DB8:100::4
+   Tunnel100 created 00:10:05, expire 00:00:54
+   Type: dynamic, Flags: registered nhop
+   NBMA address: 192.168.150.14
+2001:DB8:100::5/128 via 2001:DB8:100::5
+   Tunnel100 created 00:10:06, expire 00:00:53
+   Type: dynamic, Flags: registered nhop
+   NBMA address: 192.168.150.15
+FE80::3/128 via 2001:DB8:100::3
+   Tunnel100 created 00:09:35, expire 00:00:44
+   Type: dynamic, Flags: registered
+   NBMA address: 192.168.150.13
+FE80::4/128 via 2001:DB8:100::4
+   Tunnel100 created 00:10:05, expire 00:00:54
+   Type: dynamic, Flags: registered
+   NBMA address: 192.168.150.14
+FE80::5/128 via 2001:DB8:100::5
+   Tunnel100 created 00:10:06, expire 00:00:53
+   Type: dynamic, Flags: registered
+   NBMA address: 192.168.150.15
+R1#show ip bgp summary
+BGP router identifier 10.254.0.1, local AS number 65000
+BGP table version is 8, main routing table version 8
+7 network entries using 1008 bytes of memory
+7 path entries using 588 bytes of memory
+2/2 BGP path/bestpath attribute entries using 320 bytes of memory
+0 BGP route-map cache entries using 0 bytes of memory
+0 BGP filter-list cache entries using 0 bytes of memory
+BGP using 1916 total bytes of memory
+BGP activity 10/0 prefixes, 10/0 paths, scan interval 60 secs
+
+Neighbor        V           AS MsgRcvd MsgSent   TblVer  InQ OutQ Up/Down  State/PfxRcd
+*10.253.1.3     4        65000     116     123        8    0    0 00:09:26        2
+*10.253.1.4     4        65000     123     129        8    0    0 00:10:02        2
+*10.253.1.5     4        65000     122     129        8    0    0 00:10:02        2
+* Dynamically created based on a listen range command
+Dynamically created neighbors: 3, Subnet ranges: 1
+
+BGP peergroup SUCURSALES listen range group members:
+  10.253.1.0/24
+
+Total dynamically created neighbors: 3/(100 max), Subnet ranges: 1
+
+R1#show bgp ipv6 unicast summary
+BGP router identifier 10.254.0.1, local AS number 65000
+BGP table version is 4, main routing table version 4
+3 network entries using 504 bytes of memory
+3 path entries using 324 bytes of memory
+1/1 BGP path/bestpath attribute entries using 160 bytes of memory
+0 BGP route-map cache entries using 0 bytes of memory
+0 BGP filter-list cache entries using 0 bytes of memory
+BGP using 988 total bytes of memory
+BGP activity 10/0 prefixes, 10/0 paths, scan interval 60 secs
+
+Neighbor        V           AS MsgRcvd MsgSent   TblVer  InQ OutQ Up/Down  State/PfxRcd
+*10.253.1.3     4        65000     116     123        4    0    0 00:09:26        1
+*10.253.1.4     4        65000     123     129        4    0    0 00:10:02        1
+*10.253.1.5     4        65000     122     129        4    0    0 00:10:02        1
+* Dynamically created based on a listen range command
+Dynamically created neighbors: 3, Subnet ranges: 1
+
+BGP peergroup SUCURSALES listen range group members:
+  10.253.1.0/24
+
+Total dynamically created neighbors: 3/(100 max), Subnet ranges: 1
+
+R1#show ip bgp
+BGP table version is 8, local router ID is 10.254.0.1
+Status codes: s suppressed, d damped, h history, * valid, > best, i - internal,
+              r RIB-failure, S Stale, m multipath, b backup-path, f RT-Filter,
+              x best-external, a additional-path, c RIB-compressed,
+              t secondary path,
+Origin codes: i - IGP, e - EGP, ? - incomplete
+RPKI validation codes: V valid, I invalid, N Not found
+
+     Network          Next Hop            Metric LocPrf Weight Path
+ *>i  10.17.0.0/24     10.253.1.3               0    100      0 i
+ *>i  10.18.0.0/24     10.253.1.4               0    100      0 i
+ *>i  10.19.0.0/24     10.253.1.5               0    100      0 i
+ *>   10.254.0.1/32    0.0.0.0                  0         32768 i
+ *>i  10.254.0.3/32    10.253.1.3               0    100      0 i
+ *>i  10.254.0.4/32    10.253.1.4               0    100      0 i
+ *>i  10.254.0.5/32    10.253.1.5               0    100      0 i
+R1#show bgp ipv6 unicast
+BGP table version is 4, local router ID is 10.254.0.1
+Status codes: s suppressed, d damped, h history, * valid, > best, i - internal,
+              r RIB-failure, S Stale, m multipath, b backup-path, f RT-Filter,
+              x best-external, a additional-path, c RIB-compressed,
+              t secondary path,
+Origin codes: i - IGP, e - EGP, ? - incomplete
+RPKI validation codes: V valid, I invalid, N Not found
+
+     Network          Next Hop            Metric LocPrf Weight Path
+ *>i  2001:414:3::/64  2001:DB8:100::3          0    100      0 i
+ *>i  2001:414:4::/64  2001:DB8:100::4          0    100      0 i
+ *>i  2001:414:5::/64  2001:DB8:100::5          0    100      0 i
+R1#show ip route bgp
+Codes: L - local, C - connected, S - static, R - RIP, M - mobile, B - BGP
+       D - EIGRP, EX - EIGRP external, O - OSPF, IA - OSPF inter area
+       N1 - OSPF NSSA external type 1, N2 - OSPF NSSA external type 2
+       E1 - OSPF external type 1, E2 - OSPF external type 2
+       i - IS-IS, su - IS-IS summary, L1 - IS-IS level-1, L2 - IS-IS level-2
+       ia - IS-IS inter area, * - candidate default, U - per-user static route
+       o - ODR, P - periodic downloaded static route, H - NHRP, l - LISP
+       a - application route
+       + - replicated route, % - next hop override, p - overrides from PfR
+
+Gateway of last resort is not set
+
+      10.0.0.0/8 is variably subnetted, 9 subnets, 2 masks
+B        10.17.0.0/24 [200/0] via 10.253.1.3, 00:09:21
+B        10.18.0.0/24 [200/0] via 10.253.1.4, 00:09:08
+B        10.19.0.0/24 [200/0] via 10.253.1.5, 00:09:07
+B        10.254.0.3/32 [200/0] via 10.253.1.3, 00:09:21
+B        10.254.0.4/32 [200/0] via 10.253.1.4, 00:09:08
+B        10.254.0.5/32 [200/0] via 10.253.1.5, 00:09:07
+R1#show ipv6 route bgp
+IPv6 Routing Table - default - 6 entries
+Codes: C - Connected, L - Local, S - Static, U - Per-user Static route
+       B - BGP, HA - Home Agent, MR - Mobile Router, R - RIP
+       H - NHRP, I1 - ISIS L1, I2 - ISIS L2, IA - ISIS interarea
+       IS - ISIS summary, D - EIGRP, EX - EIGRP external, NM - NEMO
+       ND - ND Default, NDp - ND Prefix, DCE - Destination, NDr - Redirect
+       RL - RPL, O - OSPF Intra, OI - OSPF Inter, OE1 - OSPF ext 1
+       OE2 - OSPF ext 2, ON1 - OSPF NSSA ext 1, ON2 - OSPF NSSA ext 2
+       la - LISP alt, lr - LISP site-registrations, ld - LISP dyn-eid
+       lA - LISP away, a - Application
+B   2001:414:3::/64 [200/0]
+     via 2001:DB8:100::3
+B   2001:414:4::/64 [200/0]
+     via 2001:DB8:100::4
+B   2001:414:5::/64 [200/0]
+     via 2001:DB8:100::5
+R1#show crypto ikev2 proposal
+ IKEv2 proposal: SDN-PROPUESTA
+     Encryption : AES-CBC-256
+     Integrity  : SHA256
+     PRF        : SHA256
+     DH Group   : DH_GROUP_2048_MODP/Group 14
+ IKEv2 proposal: default
+     Encryption : AES-CBC-256 AES-CBC-192 AES-CBC-128
+     Integrity  : SHA512 SHA384 SHA256 SHA96 MD596
+     PRF        : SHA512 SHA384 SHA256 SHA1 MD5
+     DH Group   : DH_GROUP_1536_MODP/Group 5 DH_GROUP_1024_MODP/Group 2
+R1#show crypto ikev2 sa
+ IPv4 Crypto IKEv2  SA
+
+Tunnel-id Local                 Remote                fvrf/ivrf            Status
+1         192.168.150.143/500   192.168.150.15/500    none/none            READY
+      Encr: AES-CBC, keysize: 256, PRF: SHA256, Hash: SHA256, DH Grp:14, Auth sign: PSK, Auth verify: PSK
+      Life/Active Time: 86400/611 sec
+
+Tunnel-id Local                 Remote                fvrf/ivrf            Status
+3         192.168.150.143/500   192.168.150.13/500    none/none            READY
+      Encr: AES-CBC, keysize: 256, PRF: SHA256, Hash: SHA256, DH Grp:14, Auth sign: PSK, Auth verify: PSK
+      Life/Active Time: 86400/578 sec
+
+Tunnel-id Local                 Remote                fvrf/ivrf            Status
+2         192.168.150.143/500   192.168.150.14/500    none/none            READY
+      Encr: AES-CBC, keysize: 256, PRF: SHA256, Hash: SHA256, DH Grp:14, Auth sign: PSK, Auth verify: PSK
+      Life/Active Time: 86400/610 sec
+
+ IPv6 Crypto IKEv2  SA
+
+R1#show crypto ipsec sa
+
+interface: Tunnel100
+    Crypto map tag: SDN-IPSEC-head-1, local addr 192.168.150.143
+
+   protected vrf: (none)
+   local  ident (addr/mask/prot/port): (192.168.150.143/255.255.255.255/47/0)
+   remote ident (addr/mask/prot/port): (192.168.150.13/255.255.255.255/47/0)
+   current_peer 192.168.150.13 port 500
+     PERMIT, flags={origin_is_acl,}
+    #pkts encaps: 314, #pkts encrypt: 314, #pkts digest: 314
+    #pkts decaps: 351, #pkts decrypt: 351, #pkts verify: 351
+    #pkts compressed: 0, #pkts decompressed: 0
+    #pkts not compressed: 0, #pkts compr. failed: 0
+    #pkts not decompressed: 0, #pkts decompress failed: 0
+    #send errors 0, #recv errors 0
+
+     local crypto endpt.: 192.168.150.143, remote crypto endpt.: 192.168.150.13
+     plaintext mtu 1458, path mtu 1500, ip mtu 1500, ip mtu idb Ethernet0/0
+     current outbound spi: 0xC3F7B4D6(3287790806)
+     PFS (Y/N): N, DH group: none
+
+     inbound esp sas:
+      spi: 0xEF0AB034(4010455092)
+        transform: esp-256-aes esp-sha-hmac ,
+        in use settings ={Transport, }
+        conn id: 5, flow_id: SW:5, sibling_flags 80000000, crypto map: SDN-IPSEC-head-1
+        sa timing: remaining key lifetime (k/sec): (4342492/3020)
+        IV size: 16 bytes
+        replay detection support: Y
+        Status: ACTIVE(ACTIVE)
+
+     inbound ah sas:
+
+     inbound pcp sas:
+
+     outbound esp sas:
+      spi: 0xC3F7B4D6(3287790806)
+        transform: esp-256-aes esp-sha-hmac ,
+        in use settings ={Transport, }
+        conn id: 6, flow_id: SW:6, sibling_flags 80000000, crypto map: SDN-IPSEC-head-1
+        sa timing: remaining key lifetime (k/sec): (4342494/3020)
+        IV size: 16 bytes
+        replay detection support: Y
+        Status: ACTIVE(ACTIVE)
+
+     outbound ah sas:
+
+     outbound pcp sas:
+
+   protected vrf: (none)
+   local  ident (addr/mask/prot/port): (192.168.150.143/255.255.255.255/47/0)
+   remote ident (addr/mask/prot/port): (192.168.150.14/255.255.255.255/47/0)
+   current_peer 192.168.150.14 port 500
+     PERMIT, flags={origin_is_acl,}
+    #pkts encaps: 330, #pkts encrypt: 330, #pkts digest: 330
+    #pkts decaps: 312, #pkts decrypt: 312, #pkts verify: 312
+    #pkts compressed: 0, #pkts decompressed: 0
+    #pkts not compressed: 0, #pkts compr. failed: 0
+    #pkts not decompressed: 0, #pkts decompress failed: 0
+    #send errors 0, #recv errors 0
+
+     local crypto endpt.: 192.168.150.143, remote crypto endpt.: 192.168.150.14
+     plaintext mtu 1458, path mtu 1500, ip mtu 1500, ip mtu idb Ethernet0/0
+     current outbound spi: 0x2CFB9246(754684486)
+     PFS (Y/N): N, DH group: none
+
+     inbound esp sas:
+      spi: 0xE044E672(3762611826)
+        transform: esp-256-aes esp-sha-hmac ,
+        in use settings ={Transport, }
+        conn id: 3, flow_id: SW:3, sibling_flags 80000000, crypto map: SDN-IPSEC-head-1
+        sa timing: remaining key lifetime (k/sec): (4229363/2988)
+        IV size: 16 bytes
+        replay detection support: Y
+        Status: ACTIVE(ACTIVE)
+
+     inbound ah sas:
+
+     inbound pcp sas:
+
+     outbound esp sas:
+      spi: 0x2CFB9246(754684486)
+        transform: esp-256-aes esp-sha-hmac ,
+        in use settings ={Transport, }
+        conn id: 4, flow_id: SW:4, sibling_flags 80000000, crypto map: SDN-IPSEC-head-1
+        sa timing: remaining key lifetime (k/sec): (4229358/2988)
+        IV size: 16 bytes
+        replay detection support: Y
+        Status: ACTIVE(ACTIVE)
+
+     outbound ah sas:
+
+     outbound pcp sas:
+
+   protected vrf: (none)
+   local  ident (addr/mask/prot/port): (192.168.150.143/255.255.255.255/47/0)
+   remote ident (addr/mask/prot/port): (192.168.150.15/255.255.255.255/47/0)
+   current_peer 192.168.150.15 port 500
+     PERMIT, flags={origin_is_acl,}
+    #pkts encaps: 334, #pkts encrypt: 334, #pkts digest: 334
+    #pkts decaps: 314, #pkts decrypt: 314, #pkts verify: 314
+    #pkts compressed: 0, #pkts decompressed: 0
+    #pkts not compressed: 0, #pkts compr. failed: 0
+    #pkts not decompressed: 0, #pkts decompress failed: 0
+    #send errors 0, #recv errors 0
+
+     local crypto endpt.: 192.168.150.143, remote crypto endpt.: 192.168.150.15
+     plaintext mtu 1458, path mtu 1500, ip mtu 1500, ip mtu idb Ethernet0/0
+     current outbound spi: 0x48D741D7(1222066647)
+     PFS (Y/N): N, DH group: none
+
+     inbound esp sas:
+      spi: 0xD5D42457(3587449943)
+        transform: esp-256-aes esp-sha-hmac ,
+        in use settings ={Transport, }
+        conn id: 1, flow_id: SW:1, sibling_flags 80000000, crypto map: SDN-IPSEC-head-1
+        sa timing: remaining key lifetime (k/sec): (4353213/2988)
+        IV size: 16 bytes
+        replay detection support: Y
+        Status: ACTIVE(ACTIVE)
+
+     inbound ah sas:
+
+     inbound pcp sas:
+
+     outbound esp sas:
+      spi: 0x48D741D7(1222066647)
+        transform: esp-256-aes esp-sha-hmac ,
+        in use settings ={Transport, }
+        conn id: 2, flow_id: SW:2, sibling_flags 80000000, crypto map: SDN-IPSEC-head-1
+        sa timing: remaining key lifetime (k/sec): (4353207/2988)
+        IV size: 16 bytes
+        replay detection support: Y
+        Status: ACTIVE(ACTIVE)
+
+     outbound ah sas:
+
+     outbound pcp sas:
+R1#
+
+R1#show snmp user (extracto)
+User name: zbxmonitor
+storage-type: nonvolatile        active
+Authentication Protocol: SHA
+Privacy Protocol: AES128
+Group-name: ZABBIX-GRUPO
+
+R1#show snmp group (extracto)
+groupname: ZABBIX-GRUPO                     security model:v3 priv
+readview : ZABBIX-LECTURA                   writeview: <no writeview specified>
+row status: active      access-list: ZABBIX-SNMP
+
+R1#show access-lists ZABBIX-SNMP
+Standard IP access list ZABBIX-SNMP
+    10 permit 192.168.150.142 (1038 matches)

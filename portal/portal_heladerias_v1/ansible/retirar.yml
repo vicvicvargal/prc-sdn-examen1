@@ -1,0 +1,97 @@
+---
+- name: Retirar configuracion de sucursal conservando SSH y WAN
+  hosts: branch
+  gather_facts: false
+  vars:
+    ansible_user: ansible
+    ansible_password: "{{ router_password }}"
+  tasks:
+    - name: Comprobar identidad
+      cisco.ios.ios_command:
+        commands:
+          - show running-config | include ^hostname
+          - show snmp user
+      register: identity
+    - name: Validar router destino
+      ansible.builtin.assert:
+        that:
+          - identity.stdout[0] | trim == 'hostname ' ~ target_name
+    - name: Retirar LAN principal
+      cisco.ios.ios_config:
+        parents: interface Ethernet0/1
+        lines:
+          - shutdown
+          - no ip address
+          - "no ipv6 address {{ gateway6 }}/64"
+          - no description
+    - name: Retirar segunda LAN si estaba asignada
+      cisco.ios.ios_config:
+        parents: interface Ethernet0/2
+        lines:
+          - shutdown
+          - no ip address
+          - "no ipv6 address {{ gateway26 }}/64"
+          - no description
+      when: (site.medium | bool) or (site.previous_medium | bool)
+    - name: Retirar BGP y tuneles del proyecto
+      cisco.ios.ios_config:
+        lines:
+          - no router bgp 65000
+          - no interface Tunnel100
+          - no interface Tunnel200
+          - no interface Loopback0
+          - no route-map SDN-V6-100
+          - no route-map SDN-V6-200
+    - name: Retirar usuario SNMP del sitio
+      cisco.ios.ios_config:
+        lines:
+          - no snmp-server user zbxmonitor ZABBIX-GRUPO v3
+      when: "'User name: zbxmonitor' in identity.stdout[1]"
+    - name: Retirar perfiles del proyecto
+      cisco.ios.ios_config:
+        lines:
+          - no crypto ipsec profile SDN-IPSEC
+          - no crypto ipsec transform-set SDN-TRANSFORM
+          - no crypto ikev2 profile SDN-IKEV2
+          - no crypto ikev2 policy SDN-POLITICA
+          - no crypto ikev2 proposal SDN-PROPUESTA
+          - no crypto ikev2 keyring SDN-CLAVES
+          - no snmp-server group ZABBIX-GRUPO v3 priv
+          - no snmp-server view ZABBIX-LECTURA iso included
+          - no ip access-list standard ZABBIX-SNMP
+          - no snmp-server location
+          - no snmp-server contact
+    - name: Guardar retiro
+      cisco.ios.ios_config:
+        save_when: modified
+
+- name: Verificar expiracion de registros dinamicos en hubs
+  hosts: hubs
+  gather_facts: false
+  vars:
+    ansible_user: ansible
+    ansible_password: "{{ router_password }}"
+    ansible_command_timeout: 180
+  tasks:
+    - name: Esperar retiro BGP y DMVPN sin modificar los hubs
+      cisco.ios.ios_command:
+        commands:
+          - "show ip bgp summary | include 10[.]253[.]{{ cloud }}[.]{{ target_id }}[ ]"
+          - "show dmvpn | include {{ target_wan | replace('.', '[.]') }}[ ]"
+        wait_for:
+          - "result[0] not contains 10.253.{{ cloud }}.{{ target_id }}"
+          - "result[1] not contains {{ target_wan }}"
+        retries: 24
+        interval: 5
+
+- name: Retirar host de Zabbix
+  hosts: zabbix_api
+  gather_facts: false
+  vars:
+    ansible_user: Admin
+    ansible_httpapi_pass: "{{ zabbix_password }}"
+  tasks:
+    - name: Eliminar monitoreo del router retirado
+      community.zabbix.zabbix_host:
+        host_name: "{{ target_name }}"
+        state: absent

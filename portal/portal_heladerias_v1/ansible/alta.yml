@@ -1,0 +1,50 @@
+---
+- name: Aprovisionar sucursal por SSH
+  hosts: branch
+  gather_facts: false
+  vars:
+    ansible_user: ansible
+    ansible_password: "{{ router_password }}"
+  roles:
+    - sucursal
+
+- name: Registrar sucursal en monitoreo
+  hosts: zabbix_api
+  gather_facts: false
+  vars:
+    ansible_user: Admin
+    ansible_httpapi_pass: "{{ zabbix_password }}"
+  tasks:
+    - name: Crear grupo Sucursales
+      community.zabbix.zabbix_group:
+        host_groups: [Sucursales]
+        state: present
+    - name: Crear o actualizar el host SNMPv3
+      community.zabbix.zabbix_host:
+        host_name: "{{ target_name }}"
+        visible_name: "{{ target_name }} - {{ site.name }}"
+        host_groups: [Sucursales]
+        link_templates: [Cisco IOS by SNMP]
+        status: enabled
+        state: present
+        interfaces:
+          - type: snmp
+            main: 1
+            useip: 1
+            ip: "{{ target_wan }}"
+            dns: ""
+            port: "161"
+            details:
+              version: 3
+              bulk: 1
+              securityname: zbxmonitor
+              securitylevel: 2
+              authprotocol: 1
+              authpassphrase: "{{ snmp_auth }}"
+              privprotocol: 1
+              privpassphrase: "{{ snmp_priv }}"
+              contextname: ""
+        tags:
+          - {tag: proyecto, value: heladerias}
+          - {tag: sitio, value: "{{ target_name }}"}
+          - {tag: rol, value: sucursal}

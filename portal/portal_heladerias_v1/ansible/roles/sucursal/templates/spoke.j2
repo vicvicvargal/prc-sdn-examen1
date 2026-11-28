@@ -1,0 +1,104 @@
+hostname {{ target_name }}
+no service config
+no ip domain lookup
+ipv6 unicast-routing
+interface Loopback0
+ description Identidad del router y monitoreo
+ ip address {{ loopback }} 255.255.255.255
+interface Ethernet0/1
+ description LAN sucursal {{ target_name }}
+ ip address {{ gateway }} 255.255.255.0
+ ipv6 address {{ gateway6 }}/64
+{% if site.medium %}
+interface Ethernet0/2
+ description Segunda LAN sucursal {{ target_name }}
+ ip address {{ gateway2 }} 255.255.255.0
+ ipv6 address {{ gateway26 }}/64
+{% endif %}
+crypto ikev2 proposal SDN-PROPUESTA
+ encryption aes-cbc-256
+ integrity sha256
+ group 14
+crypto ikev2 policy SDN-POLITICA
+ proposal SDN-PROPUESTA
+crypto ikev2 profile SDN-IKEV2
+ match identity remote address 0.0.0.0
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local SDN-CLAVES
+crypto ipsec transform-set SDN-TRANSFORM esp-aes 256 esp-sha-hmac
+ mode transport
+crypto ipsec profile SDN-IPSEC
+ set transform-set SDN-TRANSFORM
+ set ikev2-profile SDN-IKEV2
+{% for cloud, tunnel, hubid, wan in [(1,100,1,'192.168.150.143'),(2,200,2,'192.168.150.12')] %}
+interface Tunnel{{ tunnel }}
+ description DMVPN hacia R{{ hubid }}
+ ip address 10.253.{{ cloud }}.{{ site.id }} 255.255.255.0
+ no ip redirects
+ ip mtu 1400
+ ip tcp adjust-mss 1360
+ ip nhrp authentication LAB{{ tunnel }}
+ ip nhrp network-id {{ tunnel }}
+ ip nhrp holdtime 60
+ ip nhrp map 10.253.{{ cloud }}.{{ hubid }} {{ wan }} preference 255
+ ip nhrp map multicast {{ wan }}
+ ip nhrp nhs 10.253.{{ cloud }}.{{ hubid }} priority 0 cluster 0
+ ip nhrp shortcut
+ ipv6 address FE80::{{ site.id }} link-local
+ ipv6 address 2001:DB8:{{ tunnel }}::{{ site.id }}/64
+ ipv6 mtu 1400
+ ipv6 nhrp authentication LAB{{ tunnel }}
+ ipv6 nhrp network-id {{ tunnel }}
+ ipv6 nhrp holdtime 60
+ ipv6 nhrp map 2001:DB8:{{ tunnel }}::{{ hubid }}/128 {{ wan }} preference 255
+ ipv6 nhrp map FE80::{{ hubid }}/128 {{ wan }} preference 255
+ ipv6 nhrp map multicast {{ wan }}
+ ipv6 nhrp nhs 2001:DB8:{{ tunnel }}::{{ hubid }} priority 0 cluster 0
+ ipv6 nhrp shortcut
+ tunnel source Ethernet0/0
+ tunnel mode gre multipoint
+ tunnel key {{ tunnel }}
+ tunnel protection ipsec profile SDN-IPSEC shared
+route-map SDN-V6-{{ tunnel }} permit 10
+ set ipv6 next-hop 2001:DB8:{{ tunnel }}::{{ site.id }}
+{% endfor %}
+router bgp 65000
+ bgp router-id {{ loopback }}
+ bgp log-neighbor-changes
+ no bgp default ipv4-unicast
+ timers bgp 5 15 0
+ neighbor 10.253.1.1 remote-as 65000
+ neighbor 10.253.1.1 update-source Tunnel100
+ neighbor 10.253.2.2 remote-as 65000
+ neighbor 10.253.2.2 update-source Tunnel200
+ address-family ipv4
+  neighbor 10.253.1.1 activate
+  neighbor 10.253.2.2 activate
+  neighbor 10.253.1.1 weight 200
+  neighbor 10.253.2.2 weight 100
+  network {{ loopback }} mask 255.255.255.255
+  network 10.{{ 14 + (site.id | int) }}.0.0 mask 255.255.255.0
+{% if site.medium %}
+  network 10.{{ 14 + (site.id | int) }}.1.0 mask 255.255.255.0
+{% endif %}
+ exit-address-family
+ address-family ipv6
+  neighbor 10.253.1.1 activate
+  neighbor 10.253.2.2 activate
+  neighbor 10.253.1.1 weight 200
+  neighbor 10.253.2.2 weight 100
+  neighbor 10.253.1.1 route-map SDN-V6-100 out
+  neighbor 10.253.2.2 route-map SDN-V6-200 out
+  network {{ lan6 }}
+{% if site.medium %}
+  network {{ lan26 }}
+{% endif %}
+ exit-address-family
+ip access-list standard ZABBIX-SNMP
+ permit 192.168.150.142
+snmp-server view ZABBIX-LECTURA iso included
+snmp-server group ZABBIX-GRUPO v3 priv match exact read ZABBIX-LECTURA access ZABBIX-SNMP
+snmp-server contact Victor Vargas
+snmp-server location SDN-Heladerias-{{ target_name }}
+snmp-server ifindex persist

@@ -1,0 +1,46 @@
+R7 | Escuintla, error en la última baja (operaciones 9 y 10) | captura del laboratorio, 28-11-2026
+
+R7#show version (extracto)
+Cisco IOS Software, Linux Software (I86BI_LINUX-ADVENTERPRISEK9-M), Version 15.7(3)M2, DEVELOPMENT TEST SOFTWARE
+4 Ethernet interfaces
+
+R7#show ip ssh (extracto)
+SSH Enabled - version 2.0
+
+R7#show ip interface brief (transcripción, espaciado normalizado)
+Interface        IP-Address       OK? Method Status                Protocol
+Ethernet0/0       192.168.150.17   YES NVRAM  up                    up
+Ethernet0/1       unassigned       YES NVRAM  administratively down down
+Ethernet0/2       unassigned       YES NVRAM  administratively down down
+Ethernet0/3       unassigned       YES NVRAM  administratively down down
+
+R7#show ipv6 interface brief (extracto)
+Ethernet0/0            [up/up]
+    unassigned
+Ethernet0/1            [administratively down/down]
+    unassigned
+
+R7#show running-config interface Tunnel100
+                                        ^
+% Invalid input detected at '^' marker.
+
+R7#show ip bgp summary
+% BGP not active
+
+R7#show bgp ipv6 unicast summary
+% BGP not active
+
+R7#show ip route (extracto)
+Gateway of last resort is not set
+C        192.168.150.0/24 is directly connected, Ethernet0/0
+L        192.168.150.17/32 is directly connected, Ethernet0/0
+
+R7#show ipv6 route (extracto)
+L   FF00::/8 [0/0]
+    via Null0, receive
+
+R7#show crypto ikev2 sa
+R7#show crypto ipsec sa
+No SAs found
+
+En show dmvpn aparece la leyenda sin peers. show ip nhrp y show ipv6 nhrp no devolvieron entradas.

@@ -1,0 +1,6 @@
+Validación local: 18 pruebas de software aprobadas. Python y YAML parseados; plantilla Jinja renderizada para 8 variantes; shell verificado con bash -n.
+No se ejecutó Ansible contra las VMs del usuario: alta/baja real, normalización IOS y changed=0 pendientes de validación en Control.
+
+Correccion: consultar usuarios SNMP despues de habilitar el agente; prueba de regresion incluida.
+
+Normalizacion basada en salida real IOS: NHRP preference/priority/cluster, BGP min-holdtime y SNMP match exact. PRF SHA256 se comprueba por show crypto ikev2 proposal. changed=0 aun pendiente de verificar en R7.
